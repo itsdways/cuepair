@@ -1,0 +1,19 @@
+# CuePair
+
+A local QA check for two SRT subtitle tracks of the same cut. A translation can split or merge cues freely. CuePair compares **time covered**, not subtitle numbers or cue counts. Start with the bilingual English/Nepali example.
+
+## Run
+
+Requires Node.js 20+. No dependencies, accounts, or uploads.
+
+    node cuepair.mjs examples/en.srt examples/ne.srt
+    node cuepair.mjs original.srt translated.srt --gap-ms 750 --max-cps-a 18 --max-cps-b 16
+    node --test test.mjs
+
+The JSON report lists malformed or reversed timings, overlapping cues in each track, and time spans covered in one track but not the other. The default uncovered threshold is 500 ms per contiguous span. A shorter gap is ignored. The sample has two English cues and one Nepali cue, covering the same four seconds.
+
+Optional reading-pace thresholds count visible, non-whitespace grapheme clusters per second using the local Unicode segmenter. This avoids counting Devanagari combining marks or joined emoji as separate letters. Thresholds are off by default; choose values for your audience and language. These are mechanical checks only: the tool does not validate translations, detect speech, check media duration, or correct timing offsets. Overlaps and gaps may be intentional; review reports before changing subtitles. Start from tracks already synchronized to the same edit.
+
+Exit codes: 0 no findings, 1 findings, 2 usage, I/O, or configuration error. Output stays on your machine.
+
+The sample subtitles are synthetic. Contributions are welcome: include a small synthetic SRT reproducer and the expected result. [MIT license](LICENSE).
