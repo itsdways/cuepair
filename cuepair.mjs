@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
+import {glossaryFindings} from './glossary.mjs';
 
 const segmenter = new Intl.Segmenter(undefined, {granularity:'grapheme'});
 const timestamp = /^(\d{2,}):([0-5]\d):([0-5]\d)[,.](\d{3})$/;
@@ -11,7 +12,7 @@ function milliseconds(value) {
   return Number.isSafeInteger(result) ? result : NaN;
 }
 
-export function parseSrt(source) {
+export function parseSrt(source, {includeText=false}={}) {
   const cues = [], issues = [];
   const blocks = source.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim().split(/\n(?:[ \t]*\n)+/);
   if (blocks.length === 1 && !blocks[0]) return {cues, issues:[{type:'empty-track'}]};
@@ -29,7 +30,7 @@ export function parseSrt(source) {
     const plain = lines.join(' ').replace(/<\/?(?:i|b|u|s|font)(?:\s[^>]*)?>/gi, '').trim();
     const graphemes = Array.from(segmenter.segment(plain), x=>x.segment).filter(g=>!/^\s+$/u.test(g)).length;
     if (!graphemes) issues.push({type:'empty-cue', cue, block:i+1});
-    cues.push({cue,start,end,graphemes});
+    cues.push({cue,start,end,graphemes,...(includeText ? {plain} : {})});
   }
   return {cues,issues};
 }
@@ -75,16 +76,18 @@ function inspect(own, other, minGapMs, maxCps) {
   return {validCues:own.cues.length,issues};
 }
 
-export function compare(a,b,{minGapMs=500,maxCpsA=null,maxCpsB=null}={}) {
+export function compare(a,b,{minGapMs=500,maxCpsA=null,maxCpsB=null,glossary}={}) {
   if (!Number.isFinite(minGapMs) || minGapMs < 0 ||
       [maxCpsA,maxCpsB].some(x=>x!==null && (!Number.isFinite(x) || x<=0))) throw new Error('Invalid thresholds');
   const sort = text => {
-    const t = parseSrt(text);
+    const t = parseSrt(text,{includeText:glossary!==undefined});
     t.cues.sort((x,y)=>x.start-y.start || x.end-y.end);
     return t;
   };
   const first=sort(a), second=sort(b);
-  return {minGapMs, first:inspect(first,second,minGapMs,maxCpsA), second:inspect(second,first,minGapMs,maxCpsB)};
+  const result = {minGapMs, first:inspect(first,second,minGapMs,maxCpsA), second:inspect(second,first,minGapMs,maxCpsB)};
+  if (glossary!==undefined) result.first.issues.push(...glossaryFindings(first.cues,second.cues,glossary));
+  return result;
 }
 
 async function main() {
@@ -92,10 +95,10 @@ async function main() {
   try {
     const {values,positionals} = parseArgs({
       allowPositionals:true,
-      options:{'gap-ms':{type:'string'},'max-cps-a':{type:'string'},'max-cps-b':{type:'string'},help:{type:'boolean'}}
+      options:{'gap-ms':{type:'string'},'max-cps-a':{type:'string'},'max-cps-b':{type:'string'},glossary:{type:'string'},help:{type:'boolean'}}
     });
     if (values.help || positionals.length !== 2) {
-      console.log('Usage: node cuepair.mjs first.srt second.srt [--gap-ms 500] [--max-cps-a N] [--max-cps-b N]');
+      console.log('Usage: node cuepair.mjs first.srt second.srt [--gap-ms 500] [--max-cps-a N] [--max-cps-b N] [--glossary terms.json]');
       return values.help ? 0 : 2;
     }
     const num = key => {
@@ -104,7 +107,9 @@ async function main() {
       return Number(values[key]);
     };
     const inputs = await Promise.all(positionals.map(p=>readFile(p,'utf8')));
-    const result=compare(...inputs,{minGapMs:num('gap-ms')??500,maxCpsA:num('max-cps-a'),maxCpsB:num('max-cps-b')});
+    const glossary = values.glossary===undefined ? undefined :
+      JSON.parse((await readFile(values.glossary,'utf8')).replace(/^\uFEFF/,''));
+    const result=compare(...inputs,{minGapMs:num('gap-ms')??500,maxCpsA:num('max-cps-a'),maxCpsB:num('max-cps-b'),glossary});
     console.log(JSON.stringify(result,null,2));
     return result.first.issues.length || result.second.issues.length ? 1 : 0;
   } catch(e) {
