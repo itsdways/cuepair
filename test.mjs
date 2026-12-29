@@ -23,3 +23,38 @@ test('BOM, CRLF, markup, and joined script graphemes',()=>{
   assert.equal(compare(input,input,{maxCpsA:3}).first.issues[0].type,'fast-reading');
   assert.throws(()=>compare(input,input,{minGapMs:-1}),/threshold/);
 });
+
+const glossaryFindings = (a,b,glossary) => compare(a,b,{glossary}).first.issues.filter(i=>i.type==='glossary-missing');
+
+test('directional glossary reports an omission but accepts alternatives and split phrases',()=>{
+  const a='8\n00:00:01,000 --> 00:00:02,000\nPHEWA\n\n9\n00:00:02,000 --> 00:00:04,000\nLAKE and paddle.';
+  const b='20\n00:00:00,500 --> 00:00:02,500\n<i>फेवा</i>\n\n7\n00:00:02,500 --> 00:00:04,000\nताल।';
+  const g=[{source:'Phewa Lake',targets:['फेवाताल','फेवा ताल']},{source:'paddle',targets:['चप्पु']}];
+  const r=glossaryFindings(a,b,g);
+  assert.deepEqual(r,[{type:'glossary-missing',term:'paddle',acceptedTargets:['चप्पु'],
+    sourceCues:['9'],targetCues:['20','7'],startMs:2000,endMs:4000,status:'term-not-found'}]);
+  assert.equal(glossaryFindings(b,a,g).length,0);
+  const gap=b.replace('00:00:02,500 --> 00:00:04,000','00:00:02,510 --> 00:00:04,000');
+  assert.deepEqual(glossaryFindings(a,gap,g).map(i=>i.term),['Phewa Lake','paddle']);
+});
+
+test('glossary matches canonically equivalent text and guards marks, joiners, and punctuation',()=>{
+  const line = text=>'1\n00:00:00,000 --> 00:00:03,000\n'+text;
+  const g=[{source:'C++',targets:['ताल','café']}];
+  assert.equal(glossaryFindings(line('Try c++!'),line('CAFE\u0301।'),g).length,0);
+  assert.equal(glossaryFindings(line('Try c++!'),line('ताल।'),g).length,0);
+  for (const text of ['तालमा','ताल्','ताल\u200D','तालि','अताल']) {
+    assert.equal(glossaryFindings(line('Try C++!'),line(text),g).length,1);
+  }
+  assert.equal(glossaryFindings(line('ABC++!'),line('no match'),g).length,0);
+});
+
+test('glossary ignores nearby cues without timestamp overlap and validates config',()=>{
+  const a='1\n00:00:00,000 --> 00:00:02,000\nlake';
+  const b='2\n00:00:02,000 --> 00:00:04,000\nताल';
+  const g=[{source:'lake',targets:['ताल']}];
+  assert.equal(glossaryFindings(a,b,g)[0].status,'no-target-overlap');
+  for (const bad of [null,[],{},[{}],g.concat({source:'LAKE',targets:['दह']})]) {
+    assert.throws(()=>compare(a,b,{glossary:bad}),/glossary/i);
+  }
+});
