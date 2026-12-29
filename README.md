@@ -12,7 +12,19 @@ Requires Node.js 20+. No dependencies, accounts, or uploads.
 
 The JSON report lists malformed or reversed timings, overlapping cues in each track, and time spans covered in one track but not the other. The default uncovered threshold is 500 ms per contiguous span. A shorter gap is ignored. The sample has two English cues and one Nepali cue, covering the same four seconds.
 
-Optional reading-pace thresholds count visible, non-whitespace grapheme clusters per second using the local Unicode segmenter. This avoids counting Devanagari combining marks or joined emoji as separate letters. Thresholds are off by default; choose values for your audience and language. These are mechanical checks only: the tool does not validate translations, detect speech, check media duration, or correct timing offsets. Overlaps and gaps may be intentional; review reports before changing subtitles. Start from tracks already synchronized to the same edit.
+Optional reading-pace thresholds count visible, non-whitespace grapheme clusters per second using the local Unicode segmenter. This avoids counting Devanagari combining marks or joined emoji as separate letters. Thresholds are off by default; choose values for your audience and language. The tool does not judge translation quality, detect speech, check media duration, or correct timing offsets. Overlaps and gaps may be intentional; review reports before changing subtitles. Start from tracks already synchronized to the same edit.
+
+## Check a client glossary after export
+
+Pass a UTF-8 JSON array with a literal `source` phrase and one or more acceptable `targets` per rule:
+
+    [{"source":"lake","targets":["तालको","ताल"]}]
+
+    node cuepair.mjs examples/en.srt examples/ne.srt --glossary examples/glossary.json
+
+The first track is the source. For each source occurrence, CuePair looks for any approved target phrase in second-track cues whose time spans actually overlap the source cue(s). A phrase may span touching or overlapping cues, but not cues separated by a positive gap. Cue numbering and sentence splits need not match. Misses appear as `glossary-missing` in `first.issues`, with both sets of cue IDs and the source time window. No subtitle files are changed.
+
+Matching uses Unicode canonical normalization, case-insensitive matching and collapsed whitespace. Letters, combining marks, numbers and joiners prevent partial-word matches. Punctuation is literal within a phrase. List inflected forms and spelling variants explicitly. This check flags candidates for human review: it does not detect synonyms or semantic equivalents, distinguish speaking turns in overlapping text, or prove that a match in a longer merged cue translates the exact occurrence.
 
 Exit codes: 0 no findings, 1 findings, 2 usage, I/O, or configuration error. Output stays on your machine.
 
