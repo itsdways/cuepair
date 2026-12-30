@@ -58,3 +58,19 @@ test('glossary ignores nearby cues without timestamp overlap and validates confi
     assert.throws(()=>compare(a,b,{glossary:bad}),/glossary/i);
   }
 });
+
+test('opt-in Han-adjacent target boundaries allow Esc beside Chinese but reject embedded terms',()=>{
+  const line = text=>'1\n00:00:00,000 --> 00:00:03,000\n'+text;
+  const src=line('Press Esc to exit.');
+  const strict=[{source:'Esc',targets:['Esc']}];
+  const han=[{...strict[0],targetBoundary:'han-adjacent'}];
+  assert.equal(glossaryFindings(src,line('按Esc退出。'),strict).length,1);
+  for (const text of ['按Esc退出。','按 Esc 退出。','按Esc。','Esc退出。','𠀀ESC字','按esc退出。']) {
+    assert.equal(glossaryFindings(src,line(text),han).length,0,text);
+  }
+  for (const text of ['Escape','按Escape退出。','按xEsc退出。','按Esc2退出。','按_Esc退出。','按Esc_退出。','按Esc\u200d退出。','按Esc\u0301退出。','按退出。']) {
+    assert.equal(glossaryFindings(src,line(text),han).length,1,text);
+  }
+  assert.equal(glossaryFindings(line('Press Escape to exit.'),line('按退出。'),han).length,0);
+  assert.throws(()=>compare(src,line('按Esc退出。'),{glossary:[{...han[0],targetBoundary:'anything'}]}),/targetBoundary/);
+});

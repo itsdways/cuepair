@@ -2,7 +2,12 @@
 const word = '[\\p{L}\\p{M}\\p{N}\\p{Pc}\\u200C\\u200D]';
 const normalize = value => value.normalize('NFC').toLowerCase().normalize('NFC').replace(/\s+/gu,' ').trim();
 const quote = value => value.replace(/[.*+?^${}()|[\]\\]/gu,'\\$&');
-const pattern = value => new RegExp('(?<!'+word+')'+quote(normalize(value))+'(?!'+word+')','gu');
+const pattern = (value,boundary='strict') => {
+  const han = '\\p{Script=Han}';
+  const left = boundary==='han-adjacent' ? '(?:(?<!'+word+')|(?<='+han+'))' : '(?<!'+word+')';
+  const right = boundary==='han-adjacent' ? '(?:(?!'+word+')|(?='+han+'))' : '(?!'+word+')';
+  return new RegExp(left+quote(normalize(value))+right,'gu');
+};
 
 export function parseGlossary(input) {
   if (!Array.isArray(input) || !input.length)
@@ -13,11 +18,13 @@ export function parseGlossary(input) {
     if (!rule || !isPhrase(rule.source) || !Array.isArray(rule.targets) ||
         !rule.targets.length || !rule.targets.every(isPhrase))
       throw new Error('Glossary rule '+(index+1)+' needs a source phrase and nonempty target phrase alternatives');
+    if (rule.targetBoundary!==undefined && !['strict','han-adjacent'].includes(rule.targetBoundary))
+      throw new Error('Glossary rule '+(index+1)+' targetBoundary must be strict or han-adjacent');
     const key = normalize(rule.source);
     if (seen.has(key)) throw new Error('Duplicate source phrase in glossary rule '+(index+1));
     seen.add(key);
     return {source:rule.source.trim(), targets:rule.targets.map(t=>t.trim()),
-      sourcePattern:pattern(rule.source), targetPatterns:rule.targets.map(pattern)};
+      sourcePattern:pattern(rule.source), targetPatterns:rule.targets.map(t=>pattern(t,rule.targetBoundary))};
   });
 }
 

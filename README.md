@@ -26,6 +26,12 @@ The first track is the source. For each source occurrence, CuePair looks for any
 
 Matching uses Unicode canonical normalization, case-insensitive matching and collapsed whitespace. Letters, combining marks, numbers and joiners prevent partial-word matches. Punctuation is literal within a phrase. List inflected forms and spelling variants explicitly. This check flags candidates for human review: it does not detect synonyms or semantic equivalents, distinguish speaking turns in overlapping text, or prove that a match in a longer merged cue translates the exact occurrence.
 
+For retained technical terms in unspaced Chinese text, opt in on that rule:
+
+    [{"source":"Esc","targets":["Esc"],"targetBoundary":"han-adjacent"}]
+
+This accepts `按Esc退出。` and `按 Esc 退出。` while rejecting `Escape`, `Esc2` and other embedded Latin terms. Only adjacent Han characters are treated as valid additional target boundaries. Source matching and all default rules remain strict; this is not general Chinese word segmentation.
+
 Exit codes: 0 no findings, 1 findings, 2 usage, I/O, or configuration error. Output stays on your machine.
 
 The sample subtitles are synthetic. Contributions are welcome: include a small synthetic SRT reproducer and the expected result. [MIT license](LICENSE).
