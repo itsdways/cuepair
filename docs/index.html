@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en"><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="Compare bilingual SRT timing coverage locally in your browser.">
+<title>CuePair — Subtitle QA</title>
+<style>
+:root{color-scheme:light;--ink:#10283b;--muted:#516375;--accent:#166a69;--line:#d9e3e8;--good:#e2f4ec;--warn:#fff0d9}*{box-sizing:border-box}body{background:#f3f7f8;color:var(--ink);font:16px/1.55 system-ui,sans-serif;margin:0}main{max-width:1050px;margin:auto;padding:28px 18px 50px}header{margin-bottom:22px}h1{font-size:clamp(2.2rem,5vw,3.4rem);line-height:1.08;letter-spacing:-.04em;margin:12px 0}h2{margin:0 0 10px;font-size:1.15rem}.eyebrow{font-size:.78rem;letter-spacing:.1em;font-weight:700;text-transform:uppercase;color:var(--accent)}p{margin:8px 0}.muted,small{color:var(--muted)}.toolbar,.settings{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.panel{background:#fff;border:1px solid var(--line);border-radius:16px;padding:17px;margin:14px 0}.grid .panel{margin:0}textarea{display:block;width:100%;min-height:150px;padding:12px;border:1px solid var(--line);border-radius:9px;background:#f8fbfc;font:14px/1.6 ui-monospace,monospace;color:var(--ink);resize:vertical}label{font-weight:650}.settings label{flex:1 1 150px}.settings input{display:block;width:100%;font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px}input[type=file]{display:block;max-width:100%;margin:10px 0}button{font:inherit;font-weight:650;padding:10px 15px;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer}button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}button:hover{filter:brightness(.95)}:focus-visible{outline:3px solid #6386d4;outline-offset:3px}details{margin:12px 0}summary{cursor:pointer;font-weight:650}.status{padding:13px;border-radius:10px;font-weight:650}.good{background:var(--good)}.warning{background:var(--warn)}.resultrow{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;border-top:1px solid var(--line);padding:10px 0}.resultrow span{overflow-wrap:anywhere}.timeline{height:20px;background:#ebeff2;border-radius:6px;position:relative;overflow:hidden;margin:4px 0 10px}.bar{position:absolute;top:0;height:100%;background:#268b82;opacity:.85}.bar.gap{background:#e59b36;opacity:1;height:55%;top:45%}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.8rem;background:#f8fbfc;padding:12px}a{color:#115e73}footer{font-size:.84rem;color:var(--muted);margin-top:26px}@media(max-width:620px){.grid{grid-template-columns:1fr}.panel{padding:12px}main{padding:18px 12px}}
+</style>
+<body><main>
+<header><span class="eyebrow">Local subtitle quality check</span><h1>CuePair</h1><p>Two languages. One timeline. Check subtitle coverage, overlaps and optional reading pace or client glossary without uploading your files.</p><p class="muted">Cue counts can differ. Timing coverage is what matters. This is not automatic translation or speech detection.</p></header>
+<section class="panel"><h2>Try the sample</h2><p class="muted">The synthetic English / Nepali pair starts with two English cues and one merged Nepali cue. Both cover 0–4 seconds.</p><div class="toolbar"><button id="sample">Load valid pair</button><button id="gapSample">Introduce a gap</button><button id="clear">Clear inputs</button></div></section>
+<div class="grid"><section class="panel"><h2>1 · Source</h2><label for="a">Paste SRT or choose a file</label><input id="fileA" type="file" accept=".srt,text/plain" aria-label="Open source SRT"><textarea id="a" spellcheck="false" aria-label="Source SRT"></textarea></section><section class="panel"><h2>2 · Translation</h2><label for="b">Paste SRT or choose a file</label><input id="fileB" type="file" accept=".srt,text/plain" aria-label="Open translation SRT"><textarea id="b" spellcheck="false" aria-label="Translation SRT"></textarea></section></div>
+<section class="panel"><h2>3 · Check</h2><div class="settings"><label>Minimum uncovered gap (ms)<input id="gap" type="number" min="0" step="any" value="500"></label><label>Source max graphemes/sec<input id="cpsA" type="number" min="0" step="any" placeholder="Off"></label><label>Translation max graphemes/sec<input id="cpsB" type="number" min="0" step="any" placeholder="Off"></label></div><details><summary>Optional literal glossary (JSON)</summary><p class="muted">Rules look for approved target phrases in overlapping cues only. They do not detect synonyms or evaluate sentence meaning.</p><textarea id="glossary" style="min-height:80px" placeholder='[{"source":"lake","targets":["तालको","ताल"]}]' spellcheck="false" aria-label="Glossary JSON"></textarea></details><div class="toolbar"><button class="primary" id="compare">Compare tracks</button><button id="download" disabled>Download JSON</button></div></section>
+<section class="panel" id="results" aria-live="polite"><h2>Findings</h2><p id="status" class="status">Choose a sample or compare your tracks.</p><div id="summary"></div><div id="timeline"></div><div id="findings"></div><details><summary>Raw JSON report</summary><pre id="raw"></pre></details><p class="muted">Review findings before changing subtitles. Tracks must already correspond to the same synchronized edit. Gaps and overlaps can be intentional. Your files are not modified.</p></section>
+<footer>Open source · <a href="https://github.com/itsdways/cuepair">View source and CLI</a> · MIT · Existing sample is synthetic. Modern browsers with Intl.Segmenter required. The page runs locally without external scripts, analytics, or upload requests.</footer>
+</main>
+<script type="module">
+// Directional literal glossary check; no translation model or file writes.
+const word = '[\\p{L}\\p{M}\\p{N}\\p{Pc}\\u200C\\u200D]';
+const normalize = value => value.normalize('NFC').toLowerCase().normalize('NFC').replace(/\s+/gu,' ').trim();
+const quote = value => value.replace(/[.*+?^${}()|[\]\\]/gu,'\\$&');
+const pattern = (value,boundary='strict') => {
+  const han = '\\p{Script=Han}';
+  const left = boundary==='han-adjacent' ? '(?:(?<!'+word+')|(?<='+han+'))' : '(?<!'+word+')';
+  const right = boundary==='han-adjacent' ? '(?:(?!'+word+')|(?='+han+'))' : '(?!'+word+')';
+  return new RegExp(left+quote(normalize(value))+right,'gu');
+};
+
+function parseGlossary(input) {
+  if (!Array.isArray(input) || !input.length)
+    throw new Error('Glossary must be a nonempty JSON array of {source, targets} rules');
+  const seen = new Set();
+  return input.map((rule, index) => {
+    const isPhrase = value => typeof value==='string' && /[\p{L}\p{N}]/u.test(value);
+    if (!rule || !isPhrase(rule.source) || !Array.isArray(rule.targets) ||
+        !rule.targets.length || !rule.targets.every(isPhrase))
+      throw new Error('Glossary rule '+(index+1)+' needs a source phrase and nonempty target phrase alternatives');
+    if (rule.targetBoundary!==undefined && !['strict','han-adjacent'].includes(rule.targetBoundary))
+      throw new Error('Glossary rule '+(index+1)+' targetBoundary must be strict or han-adjacent');
+    const key = normalize(rule.source);
+    if (seen.has(key)) throw new Error('Duplicate source phrase in glossary rule '+(index+1));
+    seen.add(key);
+    return {source:rule.source.trim(), targets:rule.targets.map(t=>t.trim()),
+      sourcePattern:pattern(rule.source), targetPatterns:rule.targets.map(t=>pattern(t,rule.targetBoundary))};
+  });
+}
+
+// Join touching/overlapping cue windows in timestamp order, preserving each
+// cue's text offset. Never let a phrase bridge a positive gap.
+function* runs(cues) {
+  let group = [], end = -Infinity;
+  for (const cue of cues) {
+    if (cue.start > end && group.length) {
+      yield group;
+      group = [];
+    }
+    group.push(cue);
+    end = group.length === 1 ? cue.end : Math.max(end,cue.end);
+  }
+  if (group.length) yield group;
+}
+const upperBound = (items, accepts) => {
+  let low = 0, high = items.length;
+  while (low < high) {
+    const middle = low + Math.floor((high-low)/2);
+    if (accepts(items[middle])) low = middle+1;
+    else high = middle;
+  }
+  return low;
+};
+
+function glossaryFindings(source,target,input) {
+  const rules = parseGlossary(input);
+  const missing = [];
+  let maxEnd = -Infinity;
+  const targetEnds = target.map(c => maxEnd=Math.max(maxEnd,c.end));
+  for (const group of runs(source)) {
+    let text = '';
+    const offsets = [];
+    for (const cue of group) {
+      const line = normalize(cue.plain);
+      if (!line) continue;
+      if (text) text += ' ';
+      offsets.push({offset:text.length,cue});
+      text += line;
+    }
+    for (const rule of rules) {
+      for (const hit of text.matchAll(rule.sourcePattern)) {
+        const first = upperBound(offsets,i=>i.offset<=hit.index)-1;
+        const after = upperBound(offsets,i=>i.offset<hit.index+hit[0].length);
+        const sourceCues = offsets.slice(first,after).map(i=>i.cue);
+        const startMs = sourceCues[0].start;
+        const endMs = sourceCues.reduce((end,c)=>Math.max(end,c.end),startMs);
+        const startIndex = upperBound(targetEnds,end=>end<=startMs);
+        const endIndex = upperBound(target,c=>c.start<endMs);
+        const overlaps = target.slice(startIndex,endIndex).filter(c=>c.end>startMs);
+        const found = [...runs(overlaps)].some(group => {
+          const text = group.map(c=>normalize(c.plain)).filter(Boolean).join(' ');
+          return rule.targetPatterns.some(p=>{p.lastIndex=0; return p.test(text);});
+        });
+        if (!found) missing.push({type:'glossary-missing',term:rule.source,acceptedTargets:rule.targets,
+          sourceCues:sourceCues.map(c=>c.cue),targetCues:overlaps.map(c=>c.cue),startMs,endMs,
+          status:overlaps.length ? 'term-not-found' : 'no-target-overlap'});
+      }
+    }
+  }
+  return missing.sort((a,b)=>a.startMs-b.startMs || a.endMs-b.endMs);
+}
+
+
+const segmenter = new Intl.Segmenter(undefined, {granularity:'grapheme'});
+const timestamp = /^(\d{2,}):([0-5]\d):([0-5]\d)[,.](\d{3})$/;
+function milliseconds(value) {
+  const p = timestamp.exec(value);
+  if (!p) return NaN;
+  const result = ((Number(p[1])*60 + Number(p[2]))*60 + Number(p[3]))*1000 + Number(p[4]);
+  return Number.isSafeInteger(result) ? result : NaN;
+}
+
+function parseSrt(source, {includeText=false}={}) {
+  const cues = [], issues = [];
+  const blocks = source.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim().split(/\n(?:[ \t]*\n)+/);
+  if (blocks.length === 1 && !blocks[0]) return {cues, issues:[{type:'empty-track'}]};
+  for (const [i, block] of blocks.entries()) {
+    const lines = block.split('\n');
+    const id = /^\s*\d+\s*$/.test(lines[0]) ? lines.shift().trim() : null;
+    const cue = id ?? String(i+1);
+    const match = /^\s*(\S+)\s+-->\s+(\S+)(?:\s+.*)?$/.exec(lines.shift() ?? '');
+    const start = milliseconds(match?.[1] ?? '');
+    const end = milliseconds(match?.[2] ?? '');
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+      issues.push({type:'invalid-timing', cue, block:i+1});
+      continue;
+    }
+    const plain = lines.join(' ').replace(/<\/?(?:i|b|u|s|font)(?:\s[^>]*)?>/gi, '').trim();
+    const graphemes = Array.from(segmenter.segment(plain), x=>x.segment).filter(g=>!/^\s+$/u.test(g)).length;
+    if (!graphemes) issues.push({type:'empty-cue', cue, block:i+1});
+    cues.push({cue,start,end,graphemes,...(includeText ? {plain} : {})});
+  }
+  return {cues,issues};
+}
+
+function merged(cues) {
+  const out = [];
+  for (const {start,end} of cues) {
+    const prev = out.at(-1);
+    if (prev && start <= prev.end) prev.end = Math.max(prev.end,end);
+    else out.push({start,end});
+  }
+  return out;
+}
+
+function inspect(own, other, minGapMs, maxCps) {
+  const issues = [...own.issues];
+  let end = -1, owner = null;
+  for (const c of own.cues) {
+    if (c.start < end) issues.push({type:'overlap', cue:c.cue, withCue:owner, ms:Math.min(c.end,end)-c.start});
+    if (c.end > end) { end=c.end; owner=c.cue; }
+    const cps = c.graphemes * 1000 / (c.end-c.start);
+    if (maxCps !== null && cps > maxCps)
+      issues.push({type:'fast-reading', cue:c.cue, graphemesPerSecond:Number(cps.toFixed(2))});
+  }
+  const spans = merged(other.cues);
+  let first = 0;
+  for (const c of merged(own.cues)) {
+    while (first < spans.length && spans[first].end <= c.start) first++;
+    let cursor = c.start;
+    const gap = end => {
+      if (end > cursor && end-cursor >= minGapMs)
+        issues.push({type:'uncovered', startMs:cursor, endMs:end, ms:end-cursor});
+    };
+    let j=first;
+    for (; j < spans.length && spans[j].start < c.end; j++) {
+      gap(spans[j].start);
+      cursor = Math.max(cursor,spans[j].end);
+      if (cursor >= c.end) break;
+    }
+    first=j;
+    gap(c.end);
+  }
+  return {validCues:own.cues.length,issues};
+}
+
+function compare(a,b,{minGapMs=500,maxCpsA=null,maxCpsB=null,glossary}={}) {
+  if (!Number.isFinite(minGapMs) || minGapMs < 0 ||
+      [maxCpsA,maxCpsB].some(x=>x!==null && (!Number.isFinite(x) || x<=0))) throw new Error('Invalid thresholds');
+  const sort = text => {
+    const t = parseSrt(text,{includeText:glossary!==undefined});
+    t.cues.sort((x,y)=>x.start-y.start || x.end-y.end);
+    return t;
+  };
+  const first=sort(a), second=sort(b);
+  const result = {minGapMs, first:inspect(first,second,minGapMs,maxCpsA), second:inspect(second,first,minGapMs,maxCpsB)};
+  if (glossary!==undefined) result.first.issues.push(...glossaryFindings(first.cues,second.cues,glossary));
+  return result;
+}
+
+
+const SAMPLE_A="1\n00:00:00,000 --> 00:00:02,000\nThe trail opens by the lake.\n\n2\n00:00:02,000 --> 00:00:04,000\nWatch the ripples.\n";
+const SAMPLE_B="1\n00:00:00,000 --> 00:00:04,000\nबाटो तालको छेउमा खुल्छ।\nपानीका तरङ्गहरू हेर्नुहोस्।\n";
+const $=id=>document.getElementById(id);
+let result=null;
+function node(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el}
+function setStatus(text,cls){$('status').className='status '+cls;$('status').textContent=text}
+function invalidate(){result=null;$('download').disabled=true;for(const id of ['summary','timeline','findings','raw'])$(id).replaceChildren();setStatus('Inputs changed. Compare tracks to refresh.','')}
+function sample(broken){$('a').value=SAMPLE_A;$('b').value=broken?SAMPLE_B.replace('00:00:04,000','00:00:03,000'):SAMPLE_B;$('gap').value='500';$('cpsA').value='';$('cpsB').value='';$('glossary').value='';$('fileA').value='';$('fileB').value='';run()}
+for(const id of ['a','b','gap','cpsA','cpsB','glossary'])$(id).addEventListener('input',invalidate);
+for(const [input,target] of [['fileA','a'],['fileB','b']])$(input).addEventListener('change',async e=>{try{const file=e.target.files[0];if(!file)return;if(file.size>5*1024*1024)throw new Error('File is over 5 MiB; use the CLI for larger tracks.');$(target).value=await file.text();invalidate()}catch(err){invalidate();setStatus(err.message,'warning')}});
+function options(){const num=id=>$(id).value.trim()===''?null:Number($(id).value);const opts={minGapMs:num('gap')??500,maxCpsA:num('cpsA'),maxCpsB:num('cpsB')};if($('glossary').value.trim())opts.glossary=JSON.parse($('glossary').value.replace(/^\uFEFF/,''));return opts}
+function timeline(a,b,report){const section=$('timeline');const cues=[parseSrt(a).cues,parseSrt(b).cues];const duration=cues.flat().reduce((max,c)=>Math.max(max,c.end),0);if(!duration)return;section.append(node('h2','Timeline coverage'));for(let i=0;i<2;i++){section.append(node('small',i?'Translation':'Source'));const track=node('div',undefined,'timeline');for(const c of merged([...cues[i]].sort((a,b)=>a.start-b.start||a.end-b.end))){const bar=node('div',undefined,'bar');bar.style.left=(100*c.start/duration)+'%';bar.style.width=(100*(c.end-c.start)/duration)+'%';track.append(bar)}for(const issue of (i?report.second:report.first).issues.filter(x=>x.type==='uncovered')){const bar=node('div',undefined,'bar gap');bar.style.left=(100*issue.startMs/duration)+'%';bar.style.width=(100*issue.ms/duration)+'%';track.append(bar)}section.append(track)}section.append(node('small','0–'+(duration/1000).toFixed(2)+' s · Green = cue coverage; orange = coverage not matched by the other track.'))}
+function render(report){const count=report.first.issues.length+report.second.issues.length;setStatus(count?count+' finding'+(count===1?'':'s')+' to review':'No findings with these checks',count?'warning':'good');$('summary').append(node('p',report.first.validCues+' source cues · '+report.second.validCues+' translation cues'));timeline($('a').value,$('b').value,report);for(const [label,part] of [['Source',report.first],['Translation',report.second]]){if(!part.issues.length)continue;$('findings').append(node('h2',label));for(const issue of part.issues){const row=node('div',undefined,'resultrow');row.append(node('strong',issue.type));const msg=issue.type==='uncovered'?((issue.startMs/1000).toFixed(3)+'–'+(issue.endMs/1000).toFixed(3)+' s ('+issue.ms+' ms)'):Object.entries(issue).filter(([k])=>k!=='type').map(([k,v])=>k+': '+(Array.isArray(v)?v.join(', '):v)).join(' · ');row.append(node('span',msg));$('findings').append(row)}}$('raw').textContent=JSON.stringify(report,null,2);$('download').disabled=false}
+function run(){invalidate();try{if($('a').value.length>5*1024*1024||$('b').value.length>5*1024*1024)throw new Error('Input too large for this demo. Use the CLI.');result=compare($('a').value,$('b').value,options());render(result)}catch(err){result=null;setStatus('Could not compare: '+err.message,'warning')}}
+$('sample').onclick=()=>sample(false);$('gapSample').onclick=()=>sample(true);$('clear').onclick=()=>{for(const id of ['a','b','fileA','fileB','glossary','cpsA','cpsB'])$(id).value='';$('gap').value='500';invalidate()};$('compare').onclick=run;
+$('download').onclick=()=>{if(!result)return;const url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)+'\n'],{type:'application/json'}));const a=node('a');a.href=url;a.download='cuepair-report.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+sample(false);
+</script></body></html>

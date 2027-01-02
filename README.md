@@ -2,6 +2,10 @@
 
 A local QA check for two SRT subtitle tracks of the same cut. A translation can split or merge cues freely. CuePair compares **time covered**, not subtitle numbers or cue counts. Start with the bilingual English/Nepali example.
 
+## Browser demo (no install)
+
+Open `docs/index.html` directly in a modern browser; the bundled HTML also runs on a static host. Try the valid English/Nepali sample or introduce a gap, then paste or open your own SRT tracks. Files stay in the browser. To regenerate from the shared CLI core, run `node build-demo.mjs`. The browser report uses the same comparison algorithm, with optional JSON glossary and pace settings. It is not a translation evaluator.
+
 ## Run
 
 Requires Node.js 20+. No dependencies, accounts, or uploads.
