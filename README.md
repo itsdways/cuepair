@@ -4,6 +4,8 @@ A local QA check for two SRT subtitle tracks of the same cut. A translation can 
 
 ## Browser demo (no install)
 
+**[Try CuePair in your browser →](https://itsdways.github.io/cuepair/)**
+
 Open `docs/index.html` directly in a modern browser; the bundled HTML also runs on a static host. Try the valid English/Nepali sample or introduce a gap, then paste or open your own SRT tracks. Files stay in the browser. To regenerate from the shared CLI core, run `node build-demo.mjs`. The browser report uses the same comparison algorithm, with optional JSON glossary and pace settings. It is not a translation evaluator.
 
 ## Run
